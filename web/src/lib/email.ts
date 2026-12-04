@@ -5,6 +5,8 @@ import { adminClient } from './supabase';
 import {
   collabInvite,
   type CollabInviteInput,
+  feedbackReceived,
+  type FeedbackEmailInput,
   licenseGranted,
   licenseReminder,
   purchaseConfirmation,
@@ -29,7 +31,12 @@ interface SendResult {
   error: string | null;
 }
 
-const deliver = async (input: { to: string; userId: string | null; email: RenderedEmail }): Promise<SendResult> => {
+const deliver = async (input: {
+  to: string;
+  userId: string | null;
+  email: RenderedEmail;
+  replyTo?: string | null;
+}): Promise<SendResult> => {
   const log = {
     user_id: input.userId,
     template: `${input.email.template}@${input.email.version}`,
@@ -46,6 +53,7 @@ const deliver = async (input: { to: string; userId: string | null; email: Render
       subject: input.email.subject,
       html: input.email.html,
       text: input.email.text,
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
     });
     if (error) throw new Error(error.message);
     log.status = 'sent';
@@ -102,3 +110,7 @@ export const sendCollabInvite = async (input: { to: string } & Omit<CollabInvite
     userId: null,
     email: collabInvite({ ...input, acceptUrl: `${env.siteUrl}/collaboration/invite/${input.token}` }),
   });
+
+/** A comment or suggestion from the app, to the team's comments address; a reply goes to the sender. */
+export const sendFeedbackEmail = async (input: FeedbackEmailInput & { userId: string | null }): Promise<SendResult> =>
+  deliver({ to: env.feedbackEmail, userId: input.userId, email: feedbackReceived(input), replyTo: input.email });

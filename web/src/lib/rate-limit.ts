@@ -58,6 +58,8 @@ export const RULES = {
   collab: { name: 'collab', limit: 600, windowSeconds: 3600 },
   /** Invitations sent, by owner: a team is invited once, not a mailing list. */
   collabInvite: { name: 'collab-invite', limit: 40, windowSeconds: 3600 },
+  /** Comments and suggestions from the app: a few an hour is plenty for a person. */
+  feedback: { name: 'feedback', limit: 10, windowSeconds: 3600 },
 } as const satisfies Record<string, RateLimitRule>;
 
 /** The first hop in X-Forwarded-For is the client; Vercel sets it. */

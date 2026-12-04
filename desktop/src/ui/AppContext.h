@@ -201,6 +201,7 @@ enum : juce::CommandID {
     soundAssignments,
     scoreInfo,
     soundSetup,
+    feedback,
 };
 }  // namespace cmd
 

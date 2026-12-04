@@ -81,6 +81,11 @@ public:
         bool ok() const { return status >= 200 && status < 300; }
     };
     Reply api(const juce::String& method, const juce::String& path, const json::Value& body = {});
+    /// A POST to the site that needs no sign-in (comments and suggestions);
+    /// the account's token goes along when signed in. Blocking.
+    Reply post_public(const juce::String& path, const json::Value& body);
+    /// The site: the build's, or vc-composer.com.
+    juce::String site_url() const;
     /// Raw transfers to and from a short-lived signed storage link.
     Reply put_bytes(const juce::String& url, const juce::MemoryBlock& data);
     std::optional<juce::MemoryBlock> get_bytes(const juce::String& url, int* status = nullptr);

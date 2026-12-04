@@ -274,3 +274,40 @@ export const collabInvite = (input: CollabInviteInput): RenderedEmail => {
     ].join('\n'),
   };
 };
+
+/** A comment or suggestion sent from the app (Help > Comments and Suggestions...), to the team. */
+export interface FeedbackEmailInput {
+  kind: string;
+  /** As the person typed it: escaped here. */
+  message: string;
+  email: string | null;
+  appVersion: string | null;
+  platform: string | null;
+  os: string | null;
+}
+
+const FEEDBACK_KIND_LABEL: Record<string, string> = {
+  suggestion: 'Feature suggestion',
+  workflow: 'Workflow improvement',
+  comment: 'Comment',
+  problem: 'Problem',
+};
+
+export const feedbackReceived = (input: FeedbackEmailInput): RenderedEmail => {
+  const kind = FEEDBACK_KIND_LABEL[input.kind] ?? input.kind;
+  const from = input.email ?? 'no reply address given';
+  const about = [input.appVersion && `VC Composer ${input.appVersion}`, input.platform, input.os].filter(Boolean).join(' · ');
+  const firstLine = input.message.split('\n')[0]?.slice(0, 60) ?? '';
+  return {
+    subject: `${kind}: ${firstLine}`,
+    html: shell(
+      kind,
+      `<p style="margin:0 0 8px;color:${MUTED}">${escapeHtml(kind)} from ${escapeHtml(from)}</p>
+       <p style="margin:0 0 16px;white-space:pre-wrap">${escapeHtml(input.message)}</p>
+       ${about ? note(escapeHtml(about)) : ''}`,
+    ),
+    text: `${kind} from ${from}\n\n${input.message}\n\n${about}`,
+    template: 'feedback-received',
+    version: 1,
+  };
+};

@@ -1,4 +1,5 @@
 #include "ui/Credits.h"
+#include "licensing/FeedbackWindow.h"
 #include "ui/SoundsWindow.h"
 #include "ui/MainComponent.h"
 
@@ -2372,7 +2373,7 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID>& c)
                 cmd::unfreezeTrack, cmd::rerenderTrack, cmd::expandArticulations, cmd::consolidateArticulations,
                 cmd::instrumentUsage, cmd::sharedProjects, cmd::shareProject, cmd::syncShared, cmd::lockPart, cmd::unlockPart,
                 cmd::checkUpdates, cmd::toggleDock, cmd::toggleWorkView, cmd::saveLayout, cmd::midiSetup, cmd::mixerController, cmd::scoreView, cmd::trackList, cmd::hearEntry,
-                cmd::builtinSounds, cmd::credits, cmd::toggleInspector, cmd::libraryWindow, cmd::soundAssignments, cmd::scoreInfo, cmd::soundSetup});
+                cmd::builtinSounds, cmd::credits, cmd::toggleInspector, cmd::libraryWindow, cmd::soundAssignments, cmd::scoreInfo, cmd::soundSetup, cmd::feedback});
 }
 
 void MainComponent::getCommandInfo(juce::CommandID id, juce::ApplicationCommandInfo& info)
@@ -2706,6 +2707,10 @@ void MainComponent::getCommandInfo(juce::CommandID id, juce::ApplicationCommandI
         }
         case cmd::account: info.setInfo("Account and Licence...", "Sign in, activate this computer, see the licence", "Help", 0); break;
         case cmd::about: info.setInfo("About VC Composer", "", "Help", 0); break;
+        case cmd::feedback:
+            info.setInfo("Comments and Suggestions...",
+                         "Suggest a feature, a better workflow, or tell us anything about VC Composer", "Help", 0);
+            break;
         case cmd::checkUpdates:
             info.setInfo(update_waiting_.isNotEmpty() ? "Install Update " + update_waiting_ + "..." : juce::String("Check for Updates..."),
                          "Whether vc-composer.com has a newer VC Composer, and install it", "Help",
@@ -2959,6 +2964,7 @@ bool MainComponent::perform(const InvocationInfo& info)
         case cmd::mixerController: show_mixer_controller_window(context_, *mixer_controller_); break;
         case cmd::builtinSounds: show_sounds_window(); break;
         case cmd::credits: show_credits_window(); break;
+        case cmd::feedback: show_feedback_window(context_); break;
         case cmd::toggleInspector: set_inspector_shown(!inspector_shown()); break;
         case cmd::libraryWindow:
             show_sound_setup(context_);
@@ -3126,6 +3132,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int, const juce::String& name)
         case 6:
             m.addCommandItem(c, cmd::account);
             m.addCommandItem(c, cmd::checkUpdates);
+            m.addSeparator();
+            m.addCommandItem(c, cmd::feedback);
             m.addSeparator();
             m.addCommandItem(c, cmd::credits);
             m.addCommandItem(c, cmd::about);

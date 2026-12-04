@@ -332,6 +332,24 @@ Account::Reply Account::api(const juce::String& method, const juce::String& path
     return out;
 }
 
+juce::String Account::site_url() const
+{
+    const auto site = config().site_url.trimCharactersAtEnd("/");
+    return site.isEmpty() ? juce::String("https://vc-composer.com") : site;
+}
+
+Account::Reply Account::post_public(const juce::String& path, const json::Value& body)
+{
+    Reply out;
+    juce::String headers;
+    if (const auto token = access_token(); token.isNotEmpty()) headers << "Authorization: Bearer " << token << "\r\n";
+    const auto r = request(site_url() + path, "POST", headers, juce::String(json::write(body)));
+    out.status = r.status;
+    out.body = r.body;
+    if (!out.ok()) out.error = error_of(r, "The server refused");
+    return out;
+}
+
 bool Account::device_activated() const
 {
     const juce::ScopedLock sl(lock_);

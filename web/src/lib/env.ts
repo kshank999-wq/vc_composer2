@@ -103,6 +103,10 @@ export const env = {
   get resendFrom(): string {
     return optional('RESEND_FROM_ADDRESS', 'VC Composer <noreply@vc-composer.com>');
   },
+  /** Where comments and suggestions from the app are emailed. */
+  get feedbackEmail(): string {
+    return optional('FEEDBACK_EMAIL', 'comments@vc-composer.com');
+  },
   /**
    * Whether Checkout asks Stripe Tax to work out sales tax and VAT. On unless
    * STRIPE_AUTOMATIC_TAX is "off" (or "false"/"0"): a Stripe sandbox cannot

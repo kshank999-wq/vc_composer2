@@ -69,6 +69,7 @@
 #include "licensing/Account.h"
 #include "licensing/AccountWindow.h"
 #include "licensing/UpdateWindow.h"
+#include "licensing/FeedbackWindow.h"
 #include "licensing/Updater.h"
 #include "collab/Collaboration.h"
 #include "collab/SharedWindow.h"
@@ -10826,6 +10827,60 @@ void view_tools_checks(MainWindow& window, const juce::File& dir)
     session.new_empty();
 }
 
+/// Help > Comments and Suggestions...: the window, what it sends to
+/// /api/feedback (kind, message, email, version and system), the thanks, and
+/// a failure that keeps the text for another try.
+void feedback_checks(MainWindow& window, const juce::File& dir)
+{
+    auto& main = window.main();
+    const auto names = main.getMenuBarNames();
+    juce::StringArray help;
+    const auto popup = main.getMenuForIndex(names.indexOf("Help"), "Help");
+    for (juce::PopupMenu::MenuItemIterator it(popup, true); it.next();) help.add(it.getItem().text);
+    check(help.contains("Comments and Suggestions..."), "Help menu: Comments and Suggestions... (" + help.joinIntoString("|") + ")");
+    window.context().commands.invokeDirectly(cmd::feedback, false);
+    pump(300);
+    auto* panel = feedback_panel();
+    check(panel != nullptr && panel->isShowing(), "it opens the Comments and Suggestions window");
+    if (!panel) return;
+    json::Value sent;
+    FeedbackPanel::sender_override() = [&sent](const json::Value& body) {
+        sent = body;
+        Account::Reply r;
+        r.status = 200;
+        return r;
+    };
+    panel->set_kind(1);
+    panel->message_editor().setText("Let me drag a chord straight onto a staff.", juce::sendNotificationSync);
+    panel->email_editor().setText("composer@example.com", juce::dontSendNotification);
+    bool done = false;
+    panel->send([&] { done = true; });
+    wait_for([&] { return done; });
+    check(sent.get_string("kind") == "workflow" && sent.get_string("message") == "Let me drag a chord straight onto a staff." &&
+              sent.get_string("email") == "composer@example.com" && !sent.get_string("appVersion").empty() &&
+              !sent.get_string("os").empty(),
+          "it sends the kind, the message, the email, the version and the system");
+    check(panel->sent() && panel->status_text().contains("Thank you") && panel->message_editor().isEmpty(),
+          "sent: a thank-you, and the text box is cleared for another");
+    shoot(*panel->getTopLevelComponent(), dir, "feedback-window");
+    // The server unreachable: the text stays, and it says what to do.
+    FeedbackPanel::sender_override() = [](const json::Value&) {
+        Account::Reply r;
+        r.error = "Could not reach the server";
+        return r;
+    };
+    panel->message_editor().setText("Second thought", juce::sendNotificationSync);
+    done = false;
+    panel->send([&] { done = true; });
+    wait_for([&] { return done; });
+    check(!panel->sent() && panel->message_editor().getText() == "Second thought" &&
+              panel->status_text().contains("Email Instead"),
+          "not sent: the text stays, with Email Instead to " + juce::String(kFeedbackEmail));
+    FeedbackPanel::sender_override() = nullptr;
+    if (auto* w = panel->findParentComponentOfClass<juce::DocumentWindow>()) w->closeButtonPressed();
+    pump(100);
+}
+
 void updater_checks(MainWindow& window, const juce::File& dir)
 {
     auto& ctx = window.context();
@@ -13363,6 +13418,7 @@ int main(int argc, char** argv)
                 {"collab_checks", collab_checks},
                 {"brand_checks", brand_checks},
                 {"updater_checks", updater_checks},
+                {"feedback_checks", feedback_checks},
                 {"menu_checks", menu_checks},
                 {"layout_checks", layout_checks},
                 {"studio_checks", studio_checks},
@@ -14109,6 +14165,8 @@ int main(int argc, char** argv)
         collab_checks(window, dir);
         section("brand_checks");
         brand_checks(window, dir);
+        section("feedback_checks");
+        feedback_checks(window, dir);
         section("updater_checks");
         updater_checks(window, dir);
         section("menu_checks");
