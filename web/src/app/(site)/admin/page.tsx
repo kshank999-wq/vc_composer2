@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { currentAdmin } from '@/lib/admin';
-import { loadDashboard } from '@/lib/admin-console';
+import { countNewFeedback, loadDashboard } from '@/lib/admin-console';
 import { AdminGate } from './_components/gate';
 import { StatTiles } from './_components/tiles';
 import { EmailsTable, OrdersTable } from './_components/tables';
@@ -18,7 +18,10 @@ export default async function AdminDashboardPage() {
   const admin = await currentAdmin();
   if (!admin) return <AdminGate title="Admin" next="/admin" />;
 
-  const { metrics, recentOrders, recentFailedEmails } = await loadDashboard();
+  const [{ metrics, recentOrders, recentFailedEmails }, newComments] = await Promise.all([
+    loadDashboard(),
+    countNewFeedback().catch(() => 0),
+  ]);
 
   return (
     <>
@@ -28,6 +31,14 @@ export default async function AdminDashboardPage() {
       </div>
 
       <StatTiles metrics={metrics} />
+
+      <section>
+        <h2>Comments and suggestions</h2>
+        <p className="lede">
+          {newComments === 0 ? 'Nothing new from customers.' : `${newComments} new from customers.`}{' '}
+          <Link href="/admin/comments?status=new">Read them</Link>
+        </p>
+      </section>
 
       <section>
         <h2>Recent orders</h2>

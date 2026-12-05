@@ -378,3 +378,40 @@ export const loadEmailEvents = async (options: { status?: string; limit?: number
   const emailMap = await emailsFor(rows.map((row) => row.user_id));
   return rows.map((row) => ({ ...row, email: row.user_id ? (emailMap.get(row.user_id) ?? null) : null }));
 };
+
+/** A comment or suggestion sent from the app (Help > Comments and Suggestions...). */
+export interface FeedbackRow {
+  id: string;
+  created_at: string;
+  kind: string;
+  message: string;
+  email: string | null;
+  app_version: string | null;
+  platform: string | null;
+  os: string | null;
+  status: string;
+  emailed: boolean;
+}
+
+export const FEEDBACK_KINDS = ['suggestion', 'workflow', 'comment', 'problem'] as const;
+export const FEEDBACK_STATUSES = ['new', 'read', 'done'] as const;
+
+export const loadFeedback = async (
+  options: { status?: string; kind?: string; limit?: number } = {},
+): Promise<FeedbackRow[]> => {
+  let query = adminClient()
+    .from('feedback')
+    .select('id, created_at, kind, message, email, app_version, platform, os, status, emailed')
+    .order('created_at', { ascending: false })
+    .limit(options.limit ?? 300);
+  if (options.status) query = query.eq('status', options.status);
+  if (options.kind) query = query.eq('kind', options.kind);
+  const { data } = await query;
+  return (data ?? []) as FeedbackRow[];
+};
+
+/** How many comments nobody has read yet (for the dashboard and the nav). */
+export const countNewFeedback = async (): Promise<number> => {
+  const { count } = await adminClient().from('feedback').select('id', { count: 'exact', head: true }).eq('status', 'new');
+  return count ?? 0;
+};
