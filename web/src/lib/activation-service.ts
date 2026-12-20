@@ -85,10 +85,15 @@ export const activateDevice = async (
   const now = new Date();
   // Without a serial, every licence on the account is a candidate, live ones
   // first, so a customer holding a lapsed licence and a live one activates on
-  // the one that is paid for.
+  // the one that is paid for; among live ones a master licence (any number of
+  // computers) first, so it never spends a seat of a limited licence.
   const candidates = ((licenseRows ?? []) as Record<string, unknown>[])
     .map(licenseRowToDomain)
-    .sort((a, b) => Number(licenseLive(b, now)) - Number(licenseLive(a, now)));
+    .sort(
+      (a, b) =>
+        Number(licenseLive(b, now)) - Number(licenseLive(a, now)) ||
+        Number(b.grant === 'master') - Number(a.grant === 'master'),
+    );
 
   if (candidates.length === 0) {
     return {
