@@ -1,5 +1,7 @@
 #include "ui/console/ConsoleView.h"
 
+#include <cmath>
+
 #include "AppResources.h"
 #include "audio/PlaybackEngine.h"
 
@@ -218,13 +220,8 @@ void ConsoleView::layout_all()
         pdc_readout_.setBounds(h.removeFromLeft(juce::jmax(0, lcd_w)));
     }
 
-    const int mw = layout_.master_width();
-    auto master_area = r.removeFromRight(mw);
-    r.removeFromRight(kMasterGap);
-    strips_area_ = r;
-
     const int content_top = layout_.top_height();
-    const int avail = r.getHeight() - kBarThickness;
+    const int avail_px = r.getHeight() - kBarThickness;
     // Hardware proportions: on a console the fader's 100 mm throw is about
     // the bottom third of the channel, the input, EQ, dynamics, inserts and
     // sends fill the rest. The bottom area is the fader zone plus its fixed
@@ -233,15 +230,42 @@ void ConsoleView::layout_all()
     // with room to spare, the fader takes up to ~36 % before the rest is left
     // as space under the sections.
     constexpr int kBottomParts = 205;
+    // Every section shown fits on screen: first the throw gives way (down to
+    // kMinThrow), then the whole console is drawn smaller (down to 62 %), so
+    // the inserts and sends are never pushed under a scroll or cut off.
+    // The fader keeps at least about a quarter of the height (kFaderShare)
+    // and kMinThrow, so the zoom is chosen to leave room for both.
+    constexpr int kMinThrow = 100;
+    constexpr double kMinScale = 0.62, kFaderShare = 0.26;
+    const double needed = juce::jmax(static_cast<double>(content_top + kBottomParts + 120),
+                                     (content_top + kBottomParts) / (1.0 - kFaderShare));
+    scale_ = 1.0;
+    if (avail_px > 0 && needed > avail_px) scale_ = juce::jmax(kMinScale, avail_px / needed);
+    const auto unscaled = [this](int px) { return static_cast<int>(std::floor(px / scale_)); };
+
+    const int mw = layout_.master_width();
+    const int mw_px = juce::roundToInt(mw * scale_);
+    auto master_area = r.removeFromRight(mw_px);
+    r.removeFromRight(kMasterGap);
+    strips_area_ = r;
+
+    const int avail = unscaled(avail_px);  // in the console's own (unscaled) units
     const int throw_px = juce::jlimit(140, 340, juce::roundToInt(avail * 0.30));
-    bottom_h_ = juce::jmin(juce::jmax(0, avail - 60), kBottomParts + throw_px);
-    top_h_ = avail - bottom_h_;
-    if (top_h_ > content_top) {
-        const int grow = juce::jmin(top_h_ - content_top, juce::jmax(0, juce::roundToInt(avail * 0.36) - throw_px));
-        bottom_h_ += grow;
-        top_h_ = avail - bottom_h_;
+    int bottom_u = juce::jmin(juce::jmax(0, avail - 60), kBottomParts + throw_px);
+    if (avail - bottom_u < content_top)
+        bottom_u = juce::jmax(juce::jmin(bottom_u, kBottomParts + kMinThrow), avail - content_top);
+    bottom_u = juce::jmin(bottom_u, juce::jmax(0, avail - 60));
+    int top_u = avail - bottom_u;
+    if (top_u > content_top) {
+        const int grow = juce::jmin(top_u - content_top, juce::jmax(0, juce::roundToInt(avail * 0.36) - throw_px));
+        bottom_u += grow;
+        top_u = avail - bottom_u;
     }
-    top_h_ = juce::jmax(0, top_h_);
+    top_u_ = juce::jmax(0, top_u);
+    bottom_u_ = bottom_u;
+    // On screen.
+    top_h_ = juce::roundToInt(top_u_ * scale_);
+    bottom_h_ = avail_px - top_h_;
 
     const int sw = layout_.strip_width();
     int x = 0;
@@ -253,15 +277,18 @@ void ConsoleView::layout_all()
         }
         auto& top = strips_[i]->top();
         auto& bottom = strips_[i]->bottom();
-        const bool same_size = top.getWidth() == sw && top.getHeight() == content_top && bottom.getHeight() == bottom_h_;
+        const bool same_size = top.getWidth() == sw && top.getHeight() == content_top && bottom.getHeight() == bottom_u_;
         top.setBounds(x, 0, sw, content_top);
-        bottom.setBounds(x, 0, sw, bottom_h_);
+        bottom.setBounds(x, 0, sw, bottom_u_);
         if (same_size) strips_[i]->relayout();  // otherwise resized() laid them out
         x += sw;
     }
     const int row_w = juce::jmax(1, x);
     top_row_.setSize(row_w, content_top);
-    bottom_row_.setSize(row_w, bottom_h_);
+    bottom_row_.setSize(row_w, bottom_u_);
+    const auto zoom = scale_ < 1.0 ? juce::AffineTransform::scale(static_cast<float>(scale_)) : juce::AffineTransform();
+    top_row_.setTransform(zoom);
+    bottom_row_.setTransform(zoom);
 
     const int view_w = r.getWidth() - kBarThickness;
     top_clip_.setBounds(r.getX(), r.getY(), view_w, top_h_);
@@ -269,17 +296,22 @@ void ConsoleView::layout_all()
     bottom_clip_.setBounds(r.getX(), r.getY() + top_h_, view_w, bottom_h_);
     hbar_.setBounds(r.getX(), r.getY() + top_h_ + bottom_h_, view_w, kBarThickness);
 
-    master_top_clip_.setBounds(master_area.getX(), master_area.getY(), mw, top_h_);
+    master_top_clip_.setBounds(master_area.getX(), master_area.getY(), mw_px, top_h_);
     if (master_) {
+        master_->top().setTransform(zoom);
+        master_->bottom().setTransform(zoom);
         master_->top().setBounds(0, 0, mw, content_top);
-        master_->bottom().setBounds(master_area.getX(), master_area.getY() + top_h_, mw, bottom_h_ + kBarThickness);
+        // A child of this view: placed in unscaled units so the zoom lands it here.
+        master_->bottom().setBounds(unscaled(master_area.getX()), unscaled(master_area.getY() + top_h_), mw,
+                                    bottom_u_ + unscaled(kBarThickness));
         master_->relayout();
     }
 
+    const int view_u = unscaled(view_w);
     hbar_.setRangeLimits(0.0, static_cast<double>(row_w), juce::dontSendNotification);
-    hbar_.setCurrentRange(static_cast<double>(hx_), static_cast<double>(view_w), juce::dontSendNotification);
+    hbar_.setCurrentRange(static_cast<double>(hx_), static_cast<double>(view_u), juce::dontSendNotification);
     vbar_.setRangeLimits(0.0, static_cast<double>(content_top), juce::dontSendNotification);
-    vbar_.setCurrentRange(static_cast<double>(vy_), static_cast<double>(top_h_), juce::dontSendNotification);
+    vbar_.setCurrentRange(static_cast<double>(vy_), static_cast<double>(top_u_), juce::dontSendNotification);
     hx_ = juce::roundToInt(hbar_.getCurrentRangeStart());
     vy_ = juce::roundToInt(vbar_.getCurrentRangeStart());
     apply_scroll();
@@ -335,6 +367,27 @@ void ConsoleView::set_section_shown(Section s, bool shown)
     update_header_buttons();
     save_settings();
     layout_all();
+    // Switched on: scroll it into view, so the switch always shows something.
+    if (shown) reveal_section(s);
+}
+
+void ConsoleView::reveal_section(Section s)
+{
+    for (const auto& p : layout_.placed()) {
+        if (p.section != s) continue;
+        const int top = p.y - ConsoleLayout::kTopMargin, bottom = p.y + p.height + 4;
+        if (top >= vy_ && bottom <= vy_ + top_u_) return;  // already in view
+        const int y = p.height + ConsoleLayout::kTopMargin + 4 <= top_u_ ? bottom - top_u_ : top;
+        vbar_.setCurrentRangeStart(static_cast<double>(juce::jmax(0, y)), juce::sendNotificationSync);
+        return;
+    }
+}
+
+bool ConsoleView::section_in_view(Section s) const
+{
+    for (const auto& p : layout_.placed())
+        if (p.section == s) return p.y >= vy_ && p.y + p.height <= vy_ + top_u_ + 4;
+    return false;
 }
 
 void ConsoleView::update_header_buttons()
@@ -429,27 +482,29 @@ void ConsoleView::paint(juce::Graphics& g)
         g.saveState();
         g.reduceClipRegion(legend_.withHeight(top_h_).withY(strips_area_.getY()));
         for (const auto& p : layout_.placed()) {
-            const float y = static_cast<float>(strips_area_.getY() + p.y - vy_);
-            vertical_text(g, section_title(p.section), {l.getX(), y + 2.0f, l.getWidth(), static_cast<float>(p.height) - 4.0f},
-                          paint::print_dim);
+            const float k = static_cast<float>(scale_);
+            const float y = static_cast<float>(strips_area_.getY()) + static_cast<float>(p.y - vy_) * k;
+            const float h = static_cast<float>(p.height) * k;
+            vertical_text(g, section_title(p.section), {l.getX(), y + 2.0f, l.getWidth(), h - 4.0f}, paint::print_dim);
             g.setColour(juce::Colours::white.withAlpha(0.08f));
-            g.fillRect(l.getX() + 3.0f, y + static_cast<float>(p.height) - 1.0f, l.getWidth() - 6.0f, 1.0f);
+            g.fillRect(l.getX() + 3.0f, y + h - 1.0f, l.getWidth() - 6.0f, 1.0f);
         }
         g.restoreState();
         const float by = static_cast<float>(strips_area_.getY() + top_h_);
         g.setColour(juce::Colours::black);
         g.fillRect(l.getX(), by, l.getWidth(), 1.0f);
-        vertical_text(g, "PAN", {l.getX(), by + 4.0f, l.getWidth(), 50.0f}, paint::print_dim);
-        vertical_text(g, "AUTO", {l.getX(), by + 54.0f, l.getWidth(), 24.0f}, paint::print_dim);
-        vertical_text(g, "M / S", {l.getX(), by + 78.0f, l.getWidth(), 46.0f}, paint::print_dim);
-        vertical_text(g, "FADER", {l.getX(), by + 130.0f, l.getWidth(), static_cast<float>(bottom_h_) - 200.0f}, paint::print_dim);
-        vertical_text(g, "NAME", {l.getX(), by + static_cast<float>(bottom_h_) - 46.0f, l.getWidth(), 44.0f}, paint::print_dim);
+        const float k = static_cast<float>(scale_), bh = static_cast<float>(bottom_u_);
+        vertical_text(g, "PAN", {l.getX(), by + 4.0f * k, l.getWidth(), 50.0f * k}, paint::print_dim);
+        vertical_text(g, "AUTO", {l.getX(), by + 54.0f * k, l.getWidth(), 24.0f * k}, paint::print_dim);
+        vertical_text(g, "M / S", {l.getX(), by + 78.0f * k, l.getWidth(), 46.0f * k}, paint::print_dim);
+        vertical_text(g, "FADER", {l.getX(), by + 130.0f * k, l.getWidth(), (bh - 200.0f) * k}, paint::print_dim);
+        vertical_text(g, "NAME", {l.getX(), by + (bh - 46.0f) * k, l.getWidth(), 44.0f * k}, paint::print_dim);
     }
 
     // Bus gap rail and empty state.
     if (track_count_ == 0) {
         auto area = strips_area_;
-        area.removeFromLeft(juce::jmax(0, top_row_.getWidth() - hx_));
+        area.removeFromLeft(juce::jmax(0, juce::roundToInt((top_row_.getWidth() - hx_) * scale_)));
         if (area.getWidth() > 120) {
             g.setColour(paint::print_dim);
             g.setFont(juce::FontOptions(13.0f));

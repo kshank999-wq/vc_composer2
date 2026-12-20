@@ -40,6 +40,12 @@ public:
     Lcd& pdc_readout() noexcept { return pdc_readout_; }
     void update_delay_compensation();
     void set_section_shown(Section s, bool shown);
+    /// Scrolls the strips so a section is on screen.
+    void reveal_section(Section s);
+    /// Whether a section is shown and wholly on screen (for the checks).
+    bool section_in_view(Section s) const;
+    /// How much smaller the console is drawn to fit every section (1 = full size).
+    double fit_scale() const noexcept { return scale_; }
     /// When set, the header shows a COMPACT key that calls it (the console
     /// is the full-screen mixer in the Edit window).
     void set_on_compact(std::function<void()> f);
@@ -81,7 +87,9 @@ private:
     std::unique_ptr<Tip> tip_;
 
     juce::Rectangle<int> header_, legend_, strips_area_;
-    int top_h_ = 0, bottom_h_ = 0, bus_gap_x_ = -1;
+    int top_h_ = 0, bottom_h_ = 0, bus_gap_x_ = -1;  ///< top_h_/bottom_h_ on screen
+    int top_u_ = 0, bottom_u_ = 0;  ///< The same in the console's own units (before the zoom).
+    double scale_ = 1.0;            ///< Below 1 when the console is drawn smaller to fit.
     int hx_ = 0, vy_ = 0;
     int listener_ = 0;
     Deferred deferred_{[this] { sync(); }};

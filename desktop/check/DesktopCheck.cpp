@@ -2515,14 +2515,17 @@ void mix_checks(MainWindow& window, const juce::File& dir)
             const int fader = s->fader_bounds().getHeight();
             const int strip = full->getHeight();
             const double share = static_cast<double>(fader) / strip;
-            proportional = share > 0.22 && share < 0.40 && fader >= 140;
+            // The fader keeps about a third; in a short window it gives way so
+            // every section shown stays on screen (the inserts never cut off).
+            proportional = share > 0.22 && share < 0.40 && fader >= 90 &&
+                           (strip < 700 || view.section_in_view(console::Section::Inserts));
             measured = juce::String(fader) + " of " + juce::String(strip) + " px, " + juce::String(share * 100.0, 0) + "%";
         }
     }
     const bool own_window = full && full->getTopLevelComponent() != &window && full->getTopLevelComponent()->isOnDesktop();
     check(main.mixer_full() && full && full->isShowing() && own_window && proportional,
           "the full mixer is a window of its own (free to move to another screen), in hardware proportions: the fader "
-          "about a third of the strip (" + measured + ")");
+          "about a third of the strip, the inserts on screen (" + measured + ")");
     if (full) shoot(*full->getTopLevelComponent(), dir, "35b-mixer-window");
     if (full) full->view().compact_button().triggerClick();
     pump(100);
@@ -6679,6 +6682,56 @@ void dyneq_checks(MainWindow& window, const juce::File& dir)
     check(ctx.engine.insert_processor(track, 0) != nullptr, "the rack reads the live processor for its analyser and dynamic curve");
     if (auto* dw = dynamic_cast<juce::DocumentWindow*>(rack)) dw->closeButtonPressed();
     pump(60);
+}
+
+/// The full mixer's section switches: INSERTS (and every section) switched
+/// on is always on screen, in a big window or a short one, and with every
+/// section on, a 900 px tall window shows the inserts without scrolling
+/// (the fader gives way first).
+void console_sections_checks(MainWindow& window, const juce::File& dir)
+{
+    auto& main = window.main();
+    auto& session = window.context().session;
+    window.context().engine.stop();
+    session.new_empty();
+    for (const char* name : {"Strings", "Brass"}) session.add_audio_track(name, false);
+    main.set_mixer_full(true);
+    pump(300);
+    auto* full = main.full_console();
+    auto* w = main.mixer_window();
+    if (!full || !w) {
+        check(false, "the full mixer opens");
+        return;
+    }
+    auto& view = full->view();
+    for (int i = 0; i < console::kSectionCount; ++i) view.set_section_shown(static_cast<console::Section>(i), true);
+    w->setBounds(60, 40, 1400, 900);
+    pump(200);
+    view.scroll_to(0, 0);
+    pump(50);
+    check(view.section_in_view(console::Section::Inserts),
+          "with every section on, a 900 px mixer shows the inserts without scrolling");
+    shoot(*w, dir, "mixer-sections-900");
+    // Short: off, then on again - it is scrolled into view.
+    w->setBounds(60, 40, 1400, 640);
+    pump(200);
+    bool all = true;
+    juce::String missing;
+    for (auto sec : {console::Section::Inserts, console::Section::Sends, console::Section::Input, console::Section::Output}) {
+        view.scroll_to(0, 0);
+        view.set_section_shown(sec, false);
+        pump(50);
+        view.set_section_shown(sec, true);
+        pump(80);
+        if (!view.section_in_view(sec)) {
+            all = false;
+            missing << console::section_title(sec) << " ";
+        }
+    }
+    check(all, "switching a section on scrolls it into view in a short mixer " + missing);
+    shoot(*w, dir, "mixer-inserts-switched-on");
+    main.set_mixer_full(false);
+    pump(150);
 }
 
 /// Full-screen mixer: a section's title opens it enlarged in a floating
@@ -13459,6 +13512,7 @@ int main(int argc, char** argv)
                 {"audio_lane_track_checks", audio_lane_track_checks},
                 {"producer_track_checks", producer_track_checks},
                 {"mixer_popout_checks", mixer_popout_checks},
+                {"console_sections_checks", console_sections_checks},
                 {"account_checks", account_checks}};
             juce::StringArray wanted;
             wanted.addTokens(only, ",", "");
@@ -14097,6 +14151,8 @@ int main(int argc, char** argv)
         rack_gear_checks(window, dir);
         section("dyneq_checks");
         dyneq_checks(window, dir);
+        section("console_sections_checks");
+        console_sections_checks(window, dir);
         section("section_zoom_checks");
         section_zoom_checks(window, dir);
         section("audio_lane_track_checks");
