@@ -41,11 +41,13 @@ permissions:
   contents: write
 
 env:
-  PREVIEW: ${{ (github.event_name == 'workflow_dispatch' && inputs.preview) || startsWith(github.ref_name, 'preview-') || startsWith(github.ref_name, 'claude/') }}
+  # Run by hand, the Preview box decides (from any branch); a pushed tag or a
+  # packaging push to a working branch builds a preview.
+  PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.preview || github.event_name != 'workflow_dispatch' && (startsWith(github.ref_name, 'preview-') || startsWith(github.ref_name, 'claude/')) }}
   # Releases are numbered 1.0.<revision>: the revision counts up from 1 with
-  # the runs after the last preview (run 66). Set the repository variable
+  # the runs after the last preview (run 67). Set the repository variable
   # VCC_REVISION_OFFSET to renumber.
-  REVISION_OFFSET: ${{ vars.VCC_REVISION_OFFSET || '66' }}
+  REVISION_OFFSET: ${{ vars.VCC_REVISION_OFFSET || '67' }}
 
 jobs:
   windows:
