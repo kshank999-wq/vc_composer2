@@ -23,11 +23,11 @@ on:
   workflow_dispatch:
     inputs:
       preview:
-        description: "Preview build (time-limited, says Preview)"
+        description: "Preview build (time-limited, says Preview). Untick for a release: VC Composer 1.0.<revision>, licensed, no time limit"
         type: boolean
         default: true
       publish:
-        description: "Publish the signed builds to vc-composer.com (the free preview downloads)"
+        description: "Publish the signed builds to vc-composer.com (a preview to the free preview downloads, a release to licence holders' downloads)"
         type: boolean
         default: false
   push:
@@ -42,6 +42,10 @@ permissions:
 
 env:
   PREVIEW: ${{ (github.event_name == 'workflow_dispatch' && inputs.preview) || startsWith(github.ref_name, 'preview-') || startsWith(github.ref_name, 'claude/') }}
+  # Releases are numbered 1.0.<revision>: the revision counts up from 1 with
+  # the runs after the last preview (run 66). Set the repository variable
+  # VCC_REVISION_OFFSET to renumber.
+  REVISION_OFFSET: ${{ vars.VCC_REVISION_OFFSET || '66' }}
 
 jobs:
   windows:
@@ -77,6 +81,7 @@ jobs:
         shell: bash
         run: |
           v=$(sed -n 's/^    VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+          if [ "$PREVIEW" != "true" ]; then v="1.0.$(( ${{ github.run_number }} - REVISION_OFFSET ))"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "expires=$(date -u -d '+60 days' +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       # ASIO: on once the repository variable VCC_ASIO is 1 - set it after
@@ -210,6 +215,7 @@ jobs:
         id: version
         run: |
           v=$(sed -n 's/^    VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
+          if [ "$PREVIEW" != "true" ]; then v="1.0.$(( ${{ github.run_number }} - REVISION_OFFSET ))"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "expires=$(date -u -v+60d +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Configure
@@ -271,12 +277,14 @@ jobs:
           prerelease: ${{ startsWith(github.ref_name, 'preview-') }}
           files: dist/*
 
-  # The signed builds, onto vc-composer.com's download page (the preview
-  # channel), when asked: Run workflow with "Publish" ticked. Each one gets
-  # its own version (0.1.0-preview.<run>) and replaces the live preview build
-  # of its platform; the previous one is retired, not deleted.
+  # The signed builds, onto vc-composer.com, when asked: Run workflow with
+  # "Publish" ticked. A preview (0.1.0-preview.<run>) goes to the free preview
+  # downloads; a release (1.0.<revision>, Preview unticked) to the stable
+  # downloads licence holders get on My account, and installed releases update
+  # to it. Either replaces the live build of its platform and channel; the
+  # previous one is retired, not deleted.
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && inputs.preview
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [windows, macos]
     runs-on: ubuntu-latest
     env:
@@ -295,12 +303,20 @@ jobs:
         run: |
           ls -la dist
           base=$(sed -n 's/^    VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)
-          version="${base}-preview.${{ github.run_number }}"
-          notes="Free preview ${version}: signed and notarized for macOS, signed for Windows. It saves for 60 days from its build date, then still opens, plays and exports."
+          if [ "$PREVIEW" = "true" ]; then
+            channel=preview
+            version="${base}-preview.${{ github.run_number }}"
+            notes="Free preview ${version}: signed and notarized for macOS, signed for Windows. It saves for 60 days from its build date, then still opens, plays and exports."
+          else
+            channel=stable
+            rev=$(( ${{ github.run_number }} - REVISION_OFFSET ))
+            version="1.0.${rev}"
+            notes="VC Composer ${version} (revision ${rev}): a release for licence holders, signed and notarized for macOS, signed for Windows. No time limit; it updates itself to each new revision."
+          fi
           setup=$(ls dist/*-Windows-Setup.exe | head -1)
           dmg=$(ls dist/*-macOS.dmg | head -1)
           [ -n "$setup" ] && [ -n "$dmg" ] || { echo "error: the signed installer or disk image is missing"; exit 1; }
-          node web/scripts/publish-release.mjs --platform windows --channel preview --version "$version" \
+          node web/scripts/publish-release.mjs --platform windows --channel "$channel" --version "$version" \
             --min-os 10.0.17763 --notes "$notes" --make-live "$setup"
-          node web/scripts/publish-release.mjs --platform macos --channel preview --version "$version" \
+          node web/scripts/publish-release.mjs --platform macos --channel "$channel" --version "$version" \
             --min-os 11.0 --notes "$notes" --make-live "$dmg"
